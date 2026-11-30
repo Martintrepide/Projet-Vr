@@ -52,6 +52,7 @@ public class EnemyAI1 : MonoBehaviour, ITakeDamage
     public Func<EnemyAI1, Transform> CoverProvider;
     public int ScoreValue => scoreValue;
     public bool IsDead { get; private set; }
+    public bool IsBoss { get; private set; }
 
     private bool isShooting;
     private bool reachedCover;
@@ -152,6 +153,20 @@ public class EnemyAI1 : MonoBehaviour, ITakeDamage
     {
         damage *= damageMultiplier;
         shootingAccuracy = Mathf.Clamp(shootingAccuracy + accuracyBonus, 0f, 95f);
+    }
+
+    // Vie des ennemis réglée par la mission ou le mode personnalisé.
+    public void MultiplyHealth(float multiplier)
+    {
+        startingHealth = Mathf.Max(1f, startingHealth * Mathf.Max(0.05f, multiplier));
+        _health = startingHealth;
+    }
+
+    // Chef de mission : rapporte plus de points.
+    public void MakeBoss()
+    {
+        IsBoss = true;
+        scoreValue *= 5;
     }
 
     private void EnsureOnNavMesh()
@@ -412,6 +427,29 @@ public class EnemyAI1 : MonoBehaviour, ITakeDamage
 
         if (killed)
             Die();
+    }
+
+    // Dégâts d'explosion (grenade) : déjà calculés selon la distance ; le gilet en absorbe une partie.
+    public void TakeExplosionDamage(float damageAmount, Vector3 explosionCenter)
+    {
+        if (IsDead || damageAmount <= 0f) return;
+        Vector3 chest = transform.position + transform.up * 1.2f;
+        Vector3 dir = chest - explosionCenter;
+        dir.y = Mathf.Max(0f, dir.y);
+        float dmg = damageAmount;
+        if (armor != null) dmg = armor.Absorb(dmg, false, chest, null);
+        health -= dmg;
+        bool killed = health <= 0f;
+
+        ProceduralFx.Blood(chest, -dir);
+        ProceduralFx.Blood(chest + Vector3.up * 0.2f, -dir);
+        if (anim != null) anim.HeadHit(dir.normalized, Mathf.Clamp01(damageAmount / 60f));
+        HitFeedback.BodyHit(chest, null, killed);
+        if (killed)
+        {
+            HitFeedback.Popup("EXPLOSÉ !", chest + Vector3.up * 0.6f, new Color(1f, 0.6f, 0.2f), 1f);
+            Die();
+        }
     }
 
     // Impact au niveau de la tête (au-dessus de la base du crâne).

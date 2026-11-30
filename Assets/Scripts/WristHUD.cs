@@ -56,10 +56,20 @@ public class WristHUD : MonoBehaviour
         }
         if (gm != null)
         {
-            sb.Append("VAGUE ").Append(gm.Wave);
-            if (gm.Spawner != null && gm.State == GameState.Playing)
-                sb.Append("   ENNEMIS ").Append(gm.Spawner.RemainingInWave);
-            sb.Append("\nSCORE ").Append(gm.Score).Append('\n');
+            if (gm.Mode == GameMode.Vagues)
+            {
+                sb.Append("VAGUE ").Append(gm.Wave);
+                if (gm.Spawner != null && gm.State == GameState.Playing)
+                    sb.Append("   ENNEMIS ").Append(gm.Spawner.RemainingInWave);
+            }
+            else
+            {
+                sb.Append(gm.ObjectiveText);
+            }
+            sb.Append("\nSCORE ").Append(gm.Score);
+            GrenadeSystem gs = GrenadeSystem.Instance;
+            if (gs != null && gs.Enabled) sb.Append("   GRENADES ").Append(gs.Count);
+            sb.Append('\n');
         }
 
         AppendWeapon(Hand.Left, "G");
@@ -74,8 +84,11 @@ public class WristHUD : MonoBehaviour
             if (w == null || w.HeldHand != hand) continue;
             sb.Append(label).Append(' ').Append(w.WeaponName).Append(' ');
             if (w.IsReloading) sb.Append("<color=#FFD040>RECHARGE</color>");
+            else if (w.IsOutOfAmmo) sb.Append("<color=#FF5050>PLUS DE MUNITIONS</color>");
             else if (w.CurrentAmmo == 0) sb.Append("<color=#FF5050>VIDE</color>");
             else sb.Append(w.CurrentAmmo).Append('/').Append(w.MagazineSize);
+            if (!w.HasUnlimitedAmmo && !w.IsOutOfAmmo)
+                sb.Append(w.ReserveAmmo > 0 ? " <color=#C0C0C0>+" + w.ReserveAmmo + "</color>" : " <color=#FF9050>+0</color>");
             sb.Append('\n');
             return;
         }

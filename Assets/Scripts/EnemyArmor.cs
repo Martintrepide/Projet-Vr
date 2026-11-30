@@ -66,6 +66,24 @@ public class EnemyArmor : MonoBehaviour
         }
     }
 
+    // Chances imposées par la mission (valeur négative = garder le réglage du prefab). Avant Init.
+    public void SetChances(float helmet, float vest)
+    {
+        if (helmet >= 0f) helmetChance = Mathf.Clamp01(helmet);
+        if (vest >= 0f) vestChance = Mathf.Clamp01(vest);
+        if (helmet >= 0f || vest >= 0f) chanceBonusPerWave = 0f;
+    }
+
+    // Chef : casque rouge et gilet, trois fois plus résistants. Avant Init.
+    public void MakeBoss()
+    {
+        helmetChance = 1f;
+        vestChance = 1f;
+        helmetDurability *= 3f;
+        vestDurability *= 3f;
+        helmetColor = new Color(0.75f, 0.08f, 0.08f);
+    }
+
     // Réduit les dégâts selon la zone touchée. Renvoie les dégâts restants.
     public float Absorb(float damage, bool headshot, Vector3 contactPoint, Weapon weapon)
     {

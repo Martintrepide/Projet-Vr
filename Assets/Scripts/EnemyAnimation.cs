@@ -39,6 +39,9 @@ public class EnemyAnimation : MonoBehaviour
     [SerializeField] private float recoilAngle = 7f;
     [SerializeField] private float fingerCurl = 55f;
 
+    // Réglé par le spawner juste avant l'apparition : noms des armes autorisées (null = toutes).
+    public static string[] NextAllowedWeapons;
+
     public Transform Muzzle { get; private set; }
     public Transform WeaponTransform { get; private set; }
     public EnemyWeaponProfile CurrentWeapon { get; private set; }
@@ -324,14 +327,25 @@ public class EnemyAnimation : MonoBehaviour
         }
         else
         {
+            // Filtre de la mission (si aucune arme ne correspond, on garde toute la liste).
+            string[] allowed = NextAllowedWeapons;
+            bool anyAllowed = false;
+            if (allowed != null && allowed.Length > 0)
+                foreach (EnemyWeaponProfile p in list)
+                    if (p != null && System.Array.IndexOf(allowed, p.name) >= 0) anyAllowed = true;
+            System.Func<EnemyWeaponProfile, bool> ok = p =>
+                p != null && (!anyAllowed || System.Array.IndexOf(allowed, p.name) >= 0)
+                && (anyAllowed ? true : p.weight > 0f);
+            System.Func<EnemyWeaponProfile, float> weightOf = p => anyAllowed ? Mathf.Max(0.05f, p.weight) : p.weight;
+
             float total = 0f;
-            foreach (EnemyWeaponProfile p in list) if (p != null) total += Mathf.Max(0f, p.weight);
+            foreach (EnemyWeaponProfile p in list) if (ok(p)) total += weightOf(p);
             float r = Random.Range(0f, total);
             foreach (EnemyWeaponProfile p in list)
             {
-                if (p == null || p.weight <= 0f) continue;
+                if (!ok(p)) continue;
                 chosen = p;
-                r -= p.weight;
+                r -= weightOf(p);
                 if (r <= 0f) break;
             }
         }

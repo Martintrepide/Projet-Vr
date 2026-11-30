@@ -4,7 +4,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.AI;
 
-// Fait apparaître les ennemis par vagues.
+// Fait apparaître les ennemis par vagues (mode Vagues) ou selon une mission (Campagne, Personnalisé).
 // Points d'apparition et de couverture : enfants de "spawnPointsRoot" / "coverSpotsRoot" si renseignés,
 // sinon générés automatiquement sur le NavMesh (les couvertures sont prises le long des murs).
 public class Enemy_Spawner : MonoBehaviour
@@ -37,6 +37,8 @@ public class Enemy_Spawner : MonoBehaviour
 
     public event Action<int> WaveStarted;
     public event Action<EnemyAI1> EnemyKilled;
+    // Mission : objectif atteint (tous éliminés, temps de survie écoulé, chef abattu).
+    public event Action ObjectiveCompleted;
 
     public EnemyAI1 EnemyPrefab => enemyPrefab;
     public int CurrentWave { get; private set; }
@@ -51,6 +53,12 @@ public class Enemy_Spawner : MonoBehaviour
     private int toSpawnThisWave;
     private int spawnedThisWave;
 
+    // Mission en cours (null en mode Vagues).
+    private MissionDef mission;
+    private float missionStart;
+    private int missionKills;
+    private bool bossSpawned, bossKilled;
+
     private Vector3[] navVertices;
     private int[] navIndices;
     private float[] navAreasCumulative;
@@ -61,8 +69,47 @@ public class Enemy_Spawner : MonoBehaviour
         if (player == null) player = FindAnyObjectByType<Player>();
     }
 
+    // Lance la partie selon le mode choisi dans le menu.
+    public void StartSession()
+    {
+        MissionDef m = GameSession.CurrentMission;
+        if (m == null) StartWaves();
+        else StartMission(m);
+    }
+
+    public void StartMission(MissionDef m)
+    {
+        StopWaves();
+        if (player != null) groundY = player.transform.position.y;
+        mission = m;
+        CurrentWave = 1;
+        missionKills = 0;
+        bossSpawned = bossKilled = false;
+        routine = StartCoroutine(MissionCO());
+    }
+
+    // Texte d'objectif pour l'affichage au poignet.
+    public string ObjectiveText
+    {
+        get
+        {
+            if (mission == null) return "VAGUE " + CurrentWave;
+            switch (mission.objective)
+            {
+                case MissionObjective.Survivre:
+                    float left = Mathf.Max(0f, mission.surviveSeconds - (Time.time - missionStart));
+                    return "SURVIVRE " + Mathf.FloorToInt(left / 60f) + ":" + Mathf.FloorToInt(left % 60f).ToString("00");
+                case MissionObjective.AbattreLeChef:
+                    return "CHEF " + (bossKilled ? "ABATTU" : bossSpawned ? "<color=#FF5050>EN VIE</color>" : "EN APPROCHE");
+                default:
+                    return "ENNEMIS " + Mathf.Max(0, mission.totalEnemies - missionKills) + "/" + mission.totalEnemies;
+            }
+        }
+    }
+
     public void StartWaves()
     {
+        mission = null;
         StopWaves();
         if (player != null) groundY = player.transform.position.y;
         CurrentWave = 0;
@@ -116,7 +163,64 @@ public class Enemy_Spawner : MonoBehaviour
         }
     }
 
+    private IEnumerator MissionCO()
+    {
+        if (enemyPrefab == null)
+        {
+            Debug.LogError("Enemy_Spawner : aucun prefab d'ennemi assigné.", this);
+            yield break;
+        }
+        if (!CacheNavMesh())
+        {
+            Debug.LogError("Enemy_Spawner : pas de NavMesh dans la scène. Lancez VR Shooter > Configurer la scène.", this);
+            yield break;
+        }
+
+        missionStart = Time.time;
+        bool survive = mission.objective == MissionObjective.Survivre;
+        int total = survive ? int.MaxValue : Mathf.Max(1, mission.totalEnemies);
+        toSpawnThisWave = survive ? 0 : total;
+        spawnedThisWave = 0;
+        WaveStarted?.Invoke(CurrentWave);
+        float nextSpawn = Time.time + 1f;
+
+        while (true)
+        {
+            bool done =
+                (mission.objective == MissionObjective.EliminerTous && spawnedThisWave >= total && alive.Count == 0) ||
+                (survive && Time.time - missionStart >= mission.surviveSeconds) ||
+                (mission.objective == MissionObjective.AbattreLeChef && bossKilled);
+            if (done)
+            {
+                routine = null;
+                ObjectiveCompleted?.Invoke();
+                yield break;
+            }
+
+            if (spawnedThisWave < total && alive.Count < Mathf.Max(1, mission.maxAlive) && Time.time >= nextSpawn)
+            {
+                // Le chef arrive en 3e position, entouré de sa garde.
+                bool boss = mission.objective == MissionObjective.AbattreLeChef && !bossSpawned && spawnedThisWave >= 2;
+                if (SpawnOne(boss))
+                {
+                    spawnedThisWave++;
+                    if (boss) bossSpawned = true;
+                }
+                nextSpawn = Time.time + Mathf.Max(0.3f, mission.timeBetweenSpawns);
+            }
+            // Mission « chef » : si la garde est épuisée avant le chef, on le fait venir.
+            if (mission.objective == MissionObjective.AbattreLeChef && !bossSpawned && spawnedThisWave >= total)
+                total++;
+            yield return null;
+        }
+    }
+
     private bool SpawnOne()
+    {
+        return SpawnOne(false);
+    }
+
+    private bool SpawnOne(bool boss)
     {
         Vector3 spawnPos;
         Transform cover = PickCover();
@@ -127,9 +231,29 @@ public class Enemy_Spawner : MonoBehaviour
         look.y = 0f;
         Quaternion rot = look.sqrMagnitude > 0.01f ? Quaternion.LookRotation(look) : Quaternion.identity;
 
-        EnemyAI1 enemy = Instantiate(enemyPrefab, spawnPos, rot);
-        enemy.name = "Enemy W" + CurrentWave + "-" + (spawnedThisWave + 1);
-        enemy.ScaleDifficulty(1f + damageGrowthPerWave * (CurrentWave - 1), accuracyGrowthPerWave * (CurrentWave - 1));
+        // Armes autorisées par la mission : lues par EnemyAnimation au moment de l'apparition.
+        EnemyAnimation.NextAllowedWeapons = mission != null ? mission.enemyWeapons : null;
+        EnemyAI1 enemy;
+        try { enemy = Instantiate(enemyPrefab, spawnPos, rot); }
+        finally { EnemyAnimation.NextAllowedWeapons = null; }
+        enemy.name = (boss ? "Chef" : "Enemy W" + CurrentWave) + "-" + (spawnedThisWave + 1);
+        if (mission == null)
+        {
+            enemy.ScaleDifficulty(1f + damageGrowthPerWave * (CurrentWave - 1), accuracyGrowthPerWave * (CurrentWave - 1));
+        }
+        else
+        {
+            enemy.ScaleDifficulty(GameSession.DamageMultiplier(mission.difficulty), GameSession.AccuracyBonus(mission.difficulty));
+            enemy.MultiplyHealth(mission.enemyHealthMultiplier * (boss ? mission.bossHealthMultiplier : 1f));
+            EnemyArmor armor = enemy.GetComponent<EnemyArmor>();
+            if (armor != null)
+            {
+                Vector2 chances = GameSession.ArmorChances(mission.armor);
+                armor.SetChances(chances.x, chances.y);
+                if (boss) armor.MakeBoss();
+            }
+            if (boss) enemy.MakeBoss();
+        }
         occupiedCovers.Add(cover);
         alive.Add(enemy);
         enemy.Died += OnEnemyDied;
@@ -142,6 +266,8 @@ public class Enemy_Spawner : MonoBehaviour
     {
         enemy.Died -= OnEnemyDied;
         alive.Remove(enemy);
+        missionKills++;
+        if (enemy.IsBoss) bossKilled = true;
         if (enemy.CoverSpot != null) occupiedCovers.Remove(enemy.CoverSpot);
         EnemyKilled?.Invoke(enemy);
     }

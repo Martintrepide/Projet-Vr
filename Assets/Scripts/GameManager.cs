@@ -4,10 +4,11 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
 
-public enum GameState { Menu, Playing, GameOver }
+public enum GameState { Menu, Playing, GameOver, Victory }
 
-// Boucle de jeu : menu, partie, fin de partie, score.
-// Démarrer / recommencer : gâchette d'une manette (ou Entrée au clavier).
+// Boucle de jeu : menu des modes, partie, fin de partie (défaite ou mission réussie), score.
+// Menu : choix du mode (Vagues, Campagne, Personnalisé) avec le rayon de la manette + gâchette.
+// Fin de partie : gâchette pour rejouer / mission suivante, B ou Y (Échap au clavier) pour revenir au menu.
 public class GameManager : MonoBehaviour
 {
     public static GameManager Instance { get; private set; }
@@ -27,11 +28,16 @@ public class GameManager : MonoBehaviour
     public int BestScore { get; private set; }
     public Player Player => player;
     public Enemy_Spawner Spawner => spawner;
+    public GameMode Mode => GameSession.Mode;
+    public string ObjectiveText => spawner != null ? spawner.ObjectiveText : "";
 
     const string BestKey = "VRShooter.BestScore";
     static bool startImmediatelyAfterReload;
 
     private InputAction startAction;
+    private InputAction menuAction;
+    private readonly System.Collections.Generic.HashSet<Weapon> ammoReady = new System.Collections.Generic.HashSet<Weapon>();
+    private ModeMenu modeMenu;
     private Canvas panel;
     private TextMeshProUGUI panelText;
     private float stateTime;
@@ -53,7 +59,18 @@ public class GameManager : MonoBehaviour
         startAction.performed += OnStartPressed;
         startAction.Enable();
 
+        menuAction = new InputAction("BackToMenu", InputActionType.Button);
+        menuAction.AddBinding("<XRController>{LeftHand}/{SecondaryButton}");
+        menuAction.AddBinding("<XRController>{RightHand}/{SecondaryButton}");
+        menuAction.AddBinding("<Keyboard>/escape");
+        menuAction.performed += OnMenuPressed;
+        menuAction.Enable();
+
         BuildPanel();
+        modeMenu = new GameObject("Mode Menu").AddComponent<ModeMenu>();
+        modeMenu.transform.SetParent(transform, false);
+        modeMenu.Init(panelDistance);
+        modeMenu.StartRequested += BeginGame;
     }
 
     private void Start()
@@ -63,6 +80,7 @@ public class GameManager : MonoBehaviour
         {
             spawner.EnemyKilled += OnEnemyKilled;
             spawner.WaveStarted += OnWaveStarted;
+            spawner.ObjectiveCompleted += OnObjectiveCompleted;
         }
 
         if (startImmediatelyAfterReload)
@@ -84,11 +102,17 @@ public class GameManager : MonoBehaviour
             startAction.performed -= OnStartPressed;
             startAction.Dispose();
         }
+        if (menuAction != null)
+        {
+            menuAction.performed -= OnMenuPressed;
+            menuAction.Dispose();
+        }
         if (player != null) player.Died -= OnPlayerDied;
         if (spawner != null)
         {
             spawner.EnemyKilled -= OnEnemyKilled;
             spawner.WaveStarted -= OnWaveStarted;
+            spawner.ObjectiveCompleted -= OnObjectiveCompleted;
         }
     }
 
@@ -96,16 +120,35 @@ public class GameManager : MonoBehaviour
     {
         stateTime += Time.unscaledDeltaTime;
         // Le casque n'est suivi qu'après quelques images : on place le panneau un peu plus tard.
-        if (State != GameState.Playing && (!panelPlaced || stateTime < 0.5f || PanelOutOfView()))
+        if (State != GameState.Playing && State != GameState.Menu && (!panelPlaced || stateTime < 0.5f || PanelOutOfView()))
             PlacePanel();
     }
 
     private void OnStartPressed(InputAction.CallbackContext ctx)
     {
-        if (State == GameState.Menu && stateTime > 0.5f)
-            BeginGame();
-        else if (State == GameState.GameOver && stateTime > inputDelayAfterGameOver)
+        // Au menu, c'est le menu des modes qui gère la gâchette (bouton visé).
+        if (State == GameState.GameOver && stateTime > inputDelayAfterGameOver)
             Restart();
+        else if (State == GameState.Victory && stateTime > inputDelayAfterGameOver)
+        {
+            if (GameSession.Mode == GameMode.Campagne && GameSession.MissionIndex < GameSession.Missions.Count - 1)
+                GameSession.MissionIndex++;
+            Restart();
+        }
+    }
+
+    private void OnMenuPressed(InputAction.CallbackContext ctx)
+    {
+        if ((State == GameState.GameOver || State == GameState.Victory) && stateTime > 0.5f)
+            BackToMenu();
+    }
+
+    public void BackToMenu()
+    {
+        startImmediatelyAfterReload = false;
+        Scene scene = SceneManager.GetActiveScene();
+        if (scene.buildIndex >= 0) SceneManager.LoadScene(scene.buildIndex);
+        else SceneManager.LoadScene(scene.name);
     }
 
     public void BeginGame()
@@ -113,8 +156,53 @@ public class GameManager : MonoBehaviour
         Score = 0;
         Kills = 0;
         if (player != null) player.ResetHealth();
+        ammoReady.Clear();
         SetState(GameState.Playing);
-        if (spawner != null) spawner.StartWaves();
+        ApplyPlayerWeapons();
+        StartCoroutine(ApplyPlayerWeaponsLater());
+        if (spawner != null) spawner.StartSession();
+    }
+
+    // Armes du joueur autorisées par la mission (les autres sont retirées du râtelier).
+    private void ApplyPlayerWeapons()
+    {
+        MissionDef m = GameSession.CurrentMission;
+        foreach (Weapon w in FindObjectsByType<Weapon>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            bool allowed = m == null || MissionDef.Allows(m.playerWeapons, WeaponKind(w));
+            if (w.gameObject.activeSelf != allowed) w.gameObject.SetActive(allowed);
+            // Munitions : chargeur plein + réserve de la mission (une seule fois par arme et par partie).
+            if (allowed && ammoReady.Add(w))
+                w.ResetAmmo(m != null ? m.spareMagazines : -1);
+        }
+    }
+
+    // Le sniper est ajouté au lancement par un autre script : on repasse un peu plus tard.
+    private System.Collections.IEnumerator ApplyPlayerWeaponsLater()
+    {
+        yield return new WaitForSeconds(0.3f);
+        ApplyPlayerWeapons();
+    }
+
+    public static string WeaponKind(Weapon w)
+    {
+        if (w is SniperRifle) return "Sniper";
+        if (w is Shotgun) return "Pompe";
+        if (w is Rifle) return "Fusil";
+        return "Pistolet";
+    }
+
+    private void OnObjectiveCompleted()
+    {
+        if (State != GameState.Playing) return;
+        if (spawner != null)
+        {
+            spawner.StopWaves();
+            spawner.ClearEnemies();
+        }
+        if (GameSession.Mode == GameMode.Campagne) GameSession.MarkMissionDone(GameSession.MissionIndex);
+        GameSfx.Play(GameSfx.Reload, Camera.main != null ? Camera.main.transform.position : Vector3.zero, 1f, 0f, 0f);
+        SetState(GameState.Victory);
     }
 
     public void Restart()
@@ -129,7 +217,7 @@ public class GameManager : MonoBehaviour
     {
         if (State != GameState.Playing) return;
         if (spawner != null) spawner.StopWaves();
-        if (Score > BestScore)
+        if (Score > BestScore && GameSession.Mode == GameMode.Vagues)
         {
             BestScore = Score;
             PlayerPrefs.SetInt(BestKey, BestScore);
@@ -151,19 +239,30 @@ public class GameManager : MonoBehaviour
         State = s;
         stateTime = 0f;
         panelPlaced = false;
-        panel.gameObject.SetActive(s != GameState.Playing);
+        panel.gameObject.SetActive(s == GameState.GameOver || s == GameState.Victory);
+        if (modeMenu != null)
+        {
+            if (s == GameState.Menu) modeMenu.Show();
+            else modeMenu.Hide();
+        }
 
-        if (s == GameState.Menu)
-            panelText.text = "<size=140%><b>" + gameTitle + "</b></size>\n\n"
-                + "Prenez une arme et survivez aux vagues.\n"
-                + "Stick : se téléporter.  A / X : recharger.\n\n"
-                + "<b>Gâchette pour commencer</b>"
-                + (BestScore > 0 ? "\n\nMeilleur score : " + BestScore : "");
-        else if (s == GameState.GameOver)
-            panelText.text = "<size=140%><b>PARTIE TERMINÉE</b></size>\n\n"
-                + "Vague " + Wave + "   Ennemis abattus : " + Kills + "\n"
-                + "Score : " + Score + "   Meilleur : " + BestScore + "\n\n"
-                + "<b>Gâchette pour recommencer</b>";
+        MissionDef m = GameSession.CurrentMission;
+        string title = m != null ? m.title : "Mode vagues";
+        if (s == GameState.GameOver)
+            panelText.text = "<size=140%><b>" + (m != null ? "MISSION ÉCHOUÉE" : "PARTIE TERMINÉE") + "</b></size>\n"
+                + title + "\n\n"
+                + (m == null ? "Vague " + Wave + "   " : "") + "Ennemis abattus : " + Kills + "\n"
+                + "Score : " + Score + (m == null ? "   Meilleur : " + BestScore : "") + "\n\n"
+                + "<b>Gâchette : réessayer</b>\nB / Y : menu";
+        else if (s == GameState.Victory)
+        {
+            bool next = GameSession.Mode == GameMode.Campagne && GameSession.MissionIndex < GameSession.Missions.Count - 1;
+            bool last = GameSession.Mode == GameMode.Campagne && !next;
+            panelText.text = "<size=140%><b>" + (last ? "CAMPAGNE TERMINÉE !" : "MISSION RÉUSSIE") + "</b></size>\n"
+                + title + "\n\n"
+                + "Ennemis abattus : " + Kills + "   Score : " + Score + "\n\n"
+                + "<b>Gâchette : " + (next ? "mission suivante" : "rejouer") + "</b>\nB / Y : menu";
+        }
 
         StateChanged?.Invoke(s);
     }

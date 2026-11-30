@@ -8,6 +8,7 @@ using UnityEngine.XR.Interaction.Toolkit.Interactors;
 
 // Arme de base : saisie, munitions, rechargement, recul, effets.
 // Rechargement : bouton A ou X pendant que l'arme est tenue (automatique si le chargeur est vide).
+// Réserve de munitions : illimitée par défaut (-1) ; limitée en campagne (ResetAmmo / AddMagazines).
 [RequireComponent(typeof(Rigidbody))]
 [RequireComponent(typeof(XRGrabInteractable))]
 public class Weapon : MonoBehaviour
@@ -39,6 +40,10 @@ public class Weapon : MonoBehaviour
 
     public string WeaponName => weaponName;
     public int CurrentAmmo { get; protected set; }
+    // Balles en réserve hors chargeur ; -1 = illimité.
+    public int ReserveAmmo { get; private set; } = -1;
+    public bool HasUnlimitedAmmo => ReserveAmmo < 0;
+    public bool IsOutOfAmmo => CurrentAmmo <= 0 && ReserveAmmo == 0;
     public int MagazineSize => magazineSize;
     public bool IsReloading { get; private set; }
     public bool IsHeld => interactor != null;
@@ -176,7 +181,30 @@ public class Weapon : MonoBehaviour
     {
         if (IsReloading || CurrentAmmo >= magazineSize || !isActiveAndEnabled)
             return;
+        if (ReserveAmmo == 0)
+        {
+            // Plus de chargeur de rechange : simple clic à vide.
+            GameSfx.Play(emptySound != null ? emptySound : GameSfx.Click, bulletSpawn.position, 0.6f, 0f);
+            Haptics.Pulse(HeldHand, 0.1f, 0.03f);
+            return;
+        }
         StartCoroutine(ReloadCO());
+    }
+
+    // Début de partie : chargeur plein et réserve (en chargeurs ; -1 = illimité).
+    public void ResetAmmo(int spareMagazines)
+    {
+        StopAllCoroutines();
+        IsReloading = false;
+        CurrentAmmo = Mathf.Max(1, magazineSize);
+        ReserveAmmo = spareMagazines < 0 ? -1 : spareMagazines * Mathf.Max(1, magazineSize);
+    }
+
+    // Munitions ramassées : ajoute des chargeurs à la réserve (sans effet si illimitée).
+    public void AddMagazines(int count)
+    {
+        if (ReserveAmmo < 0 || count <= 0) return;
+        ReserveAmmo += count * Mathf.Max(1, magazineSize);
     }
 
     private IEnumerator ReloadCO()
@@ -185,7 +213,16 @@ public class Weapon : MonoBehaviour
         GameSfx.Play(reloadSound != null ? reloadSound : GameSfx.Reload, transform.position, 0.7f, 0f);
         Haptics.Pulse(HeldHand, 0.25f, 0.05f);
         yield return new WaitForSeconds(reloadTime);
-        CurrentAmmo = magazineSize;
+        if (ReserveAmmo < 0)
+        {
+            CurrentAmmo = magazineSize;
+        }
+        else
+        {
+            int take = Mathf.Min(magazineSize - CurrentAmmo, ReserveAmmo);
+            ReserveAmmo -= take;
+            CurrentAmmo += take;
+        }
         IsReloading = false;
         Haptics.Pulse(HeldHand, 0.35f, 0.05f);
     }

@@ -88,7 +88,9 @@ public class MedkitSpawner : MonoBehaviour
         if (player == null) return;
         float t = Time.time;
 
-        if (Playing && kits.Count < maxActiveKits && t >= nextSpawn)
+        MissionDef mission = GameSession.CurrentMission;
+        bool allowed = mission == null || mission.medkits;
+        if (Playing && allowed && kits.Count < maxActiveKits && t >= nextSpawn)
         {
             nextSpawn = t + spawnInterval;
             Vector3 pos;
