@@ -123,7 +123,7 @@ public class EnemyAI1 : MonoBehaviour, ITakeDamage
             armor = GetComponent<EnemyArmor>();
             if (armor == null) armor = gameObject.AddComponent<EnemyArmor>();
             int wave = GameManager.Instance != null ? Mathf.Max(0, GameManager.Instance.Wave - 1) : 0;
-            armor.Init(anim.HeadBone, anim.ChestBone, anim.HipsBone, anim.LeftUpperArmBone, anim.RightUpperArmBone, wave);
+            armor.Init(anim, wave);
         }
 
         // Ennemi placé à la main dans la scène, sans passer par le spawner.
@@ -366,17 +366,39 @@ public class EnemyAI1 : MonoBehaviour, ITakeDamage
         if (IsDead) return;
         float dmg = weapon != null ? weapon.GetDamage() : 25f;
         bool headshot = IsHeadshot(contactPoint);
-        if (headshot) dmg *= headshotMultiplier;
-        bool armored = armor != null && (headshot ? armor.HasHelmet : armor.HasVest);
-        if (armor != null) dmg = armor.Absorb(dmg, headshot, contactPoint);
+        SniperRifle sniper = weapon as SniperRifle;
+        bool armored = false;
+
+        if (sniper != null && sniper.OneShotKill)
+        {
+            // Sniper du joueur : élimination directe, protections comprises.
+            dmg = health + 1f;
+        }
+        else
+        {
+            if (sniper != null) dmg = sniper.Damage;
+            if (headshot) dmg *= headshotMultiplier;
+            armored = armor != null && (headshot ? armor.HasHelmet : armor.HasVest);
+            if (armor != null) dmg = armor.Absorb(dmg, headshot, contactPoint, weapon);
+        }
         health -= dmg;
+        bool killed = health <= 0f;
 
         Vector3 from = weapon != null ? weapon.transform.position : contactPoint - transform.forward;
+        Vector3 shotDir = (contactPoint - from).normalized;
         ProceduralFx.Blood(contactPoint, from - contactPoint);
         if (headshot && !armored)
         {
+            // Tir à la tête bien marqué : gerbe de sang, tête projetée, son, vibration et texte.
             ProceduralFx.Blood(contactPoint + Vector3.up * 0.05f, from - contactPoint);
-            GameSfx.Play(GameSfx.Click, contactPoint, 1f, 0f);
+            ProceduralFx.Blood(contactPoint, shotDir);
+            ProceduralFx.Blood(contactPoint + shotDir * 0.1f, shotDir + Vector3.up * 0.3f);
+            if (anim != null) anim.HeadHit(shotDir, 1f);
+            HitFeedback.Headshot(contactPoint, weapon, killed);
+        }
+        else if (!armored)
+        {
+            HitFeedback.BodyHit(contactPoint, weapon, killed);
         }
         if (bloodSplatterFX != null)
         {
@@ -388,7 +410,7 @@ public class EnemyAI1 : MonoBehaviour, ITakeDamage
             Destroy(effect.gameObject, 2f);
         }
 
-        if (health <= 0)
+        if (killed)
             Die();
     }
 

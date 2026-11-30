@@ -44,6 +44,7 @@ public class EnemyAnimation : MonoBehaviour
     public EnemyWeaponProfile CurrentWeapon { get; private set; }
     public Transform HeadBone => head;
     public Transform ChestBone => chest != null ? chest : spine;
+    public Transform SpineBone => spine;
     public Transform HipsBone => hips;
     public Transform LeftUpperArmBone => lUpperArm;
     public Transform RightUpperArmBone => rUpperArm;
@@ -88,6 +89,8 @@ public class EnemyAnimation : MonoBehaviour
     private float phase, speedSmoothed;
     private Vector3 lastPos;
     private Vector3 smoothAimDir;
+    private float headKick;
+    private Vector3 headKickAxis = Vector3.right;
 
     private class Finger
     {
@@ -117,6 +120,24 @@ public class EnemyAnimation : MonoBehaviour
     public void OnDeath()
     {
         dead = true;
+    }
+
+    // Tête projetée en arrière par un impact (tir à la tête), puis retour en douceur.
+    public void HeadHit(Vector3 shotDirection, float strength)
+    {
+        Vector3 axis = Vector3.Cross(Vector3.up, shotDirection);
+        if (axis.sqrMagnitude < 1e-6f) return;
+        headKickAxis = axis.normalized;
+        headKick = Mathf.Max(headKick, 35f * Mathf.Clamp01(strength));
+    }
+
+    // Prefab de modèle d'une arme de la liste (par son nom), utilisable sur le prefab lui-même.
+    public GameObject FindWeaponPrefab(string weaponName)
+    {
+        if (weapons == null) return null;
+        foreach (EnemyWeaponProfile p in weapons)
+            if (p != null && p.prefab != null && p.name == weaponName) return p.prefab;
+        return null;
     }
 
     private void Awake()
@@ -557,6 +578,14 @@ public class EnemyAnimation : MonoBehaviour
             Vector3 headFwd = head.rotation * headFwdLocal;
             float lookW = 0.5f + 0.4f * aW;
             head.rotation = Quaternion.Slerp(Quaternion.identity, Quaternion.FromToRotation(headFwd, lookDir), lookW) * head.rotation;
+        }
+
+        // Recul de la tête après un tir à la tête.
+        if (headKick > 0.01f)
+        {
+            head.rotation = Quaternion.AngleAxis(headKick, headKickAxis) * head.rotation;
+            if (chest != null) chest.rotation = Quaternion.AngleAxis(headKick * 0.25f, headKickAxis) * chest.rotation;
+            headKick = Mathf.MoveTowards(headKick, 0f, 120f * dt);
         }
 
         // Arme : pose basse (déplacement, abri) ou épaulée (visée).

@@ -38,6 +38,7 @@ public class Enemy_Spawner : MonoBehaviour
     public event Action<int> WaveStarted;
     public event Action<EnemyAI1> EnemyKilled;
 
+    public EnemyAI1 EnemyPrefab => enemyPrefab;
     public int CurrentWave { get; private set; }
     public int AliveCount => alive.Count;
     public int RemainingInWave => Mathf.Max(0, toSpawnThisWave - spawnedThisWave) + alive.Count;

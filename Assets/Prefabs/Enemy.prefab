@@ -1794,6 +1794,7 @@ MonoBehaviour:
   vestReduction: 0.4
   vestDurability: 60
   vestColor: {r: 0.18, g: 0.2, b: 0.17, a: 1}
+  vestSizeFactor: 1
   chanceBonusPerWave: 0.05
 --- !u!114 &7395012846251937164
 MonoBehaviour:
