@@ -11325,6 +11325,67 @@ MeshCollider:
   m_Convex: 0
   m_CookingOptions: 30
   m_Mesh: {fileID: 0}
+--- !u!1 &384220565
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 384220567}
+  - component: {fileID: 384220566}
+  m_Layer: 0
+  m_Name: 'escalier '
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &384220566
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 384220565}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9c8a91fddb7a9444fa11b2edb32317f1, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: '::'
+  staircases:
+  - name: 
+    bottomPad: {x: 0, y: 0, z: 0}
+    upstairsArrival: {x: 0, y: 0, z: 0}
+    topPad: {x: 0, y: 0, z: 0}
+    downstairsArrival: {x: 0, y: 0, z: 0}
+  - name: 
+    bottomPad: {x: 0, y: 0, z: 0}
+    upstairsArrival: {x: 0, y: 0, z: 0}
+    topPad: {x: 0, y: 0, z: 0}
+    downstairsArrival: {x: 0, y: 0, z: 0}
+  padRadius: 0.4
+  cooldown: 1
+  upColor: {r: 0.2, g: 0.85, b: 1, a: 1}
+  downColor: {r: 1, g: 0.75, b: 0.2, a: 1}
+  upLabel: "Monter \xE0 l'\xE9tage"
+  downLabel: Descendre
+--- !u!4 &384220567
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 384220565}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: -0.07652, y: 0.2, z: 19.04677}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!64 &384647896
 MeshCollider:
   m_ObjectHideFlags: 0
@@ -74188,6 +74249,10 @@ PrefabInstance:
       propertyPath: m_Name
       value: XR Device Simulator
       objectReference: {fileID: 0}
+    - target: {fileID: 6598815579406187037, guid: 18ddb545287c546e19cc77dc9fbb2189, type: 3}
+      propertyPath: m_IsActive
+      value: 0
+      objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
@@ -83089,6 +83154,67 @@ MeshCollider:
   m_Convex: 0
   m_CookingOptions: 30
   m_Mesh: {fileID: 757783780466257836, guid: e2b6849b03e7950409bb14255b053042, type: 3}
+--- !u!1 &2091259565
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 2091259567}
+  - component: {fileID: 2091259566}
+  m_Layer: 0
+  m_Name: escalier  (1)
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &2091259566
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2091259565}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9c8a91fddb7a9444fa11b2edb32317f1, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: '::'
+  staircases:
+  - name: 1
+    bottomPad: {x: 4.5, y: 0.1, z: 5.5}
+    upstairsArrival: {x: 2.4, y: 2.2, z: 8.4}
+    topPad: {x: 3.7, y: 2.2, z: 10}
+    downstairsArrival: {x: 3.2, y: 0.1, z: 6}
+  - name: 2
+    bottomPad: {x: -2.25, y: 0.1, z: -7.6}
+    upstairsArrival: {x: 0.3, y: 2.25, z: -10.2}
+    topPad: {x: -1.1, y: 2.25, z: -12.3}
+    downstairsArrival: {x: -0.5, y: 0.1, z: -6.8}
+  padRadius: 0.4
+  cooldown: 1
+  upColor: {r: 0.2, g: 0.85, b: 1, a: 1}
+  downColor: {r: 1, g: 0.75, b: 0.2, a: 1}
+  upLabel: "Monter \xE0 l'\xE9tage"
+  downLabel: Descendre
+--- !u!4 &2091259567
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2091259565}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: -0.07652, y: 0.2, z: 19.04677}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!64 &2091748164
 MeshCollider:
   m_ObjectHideFlags: 0
@@ -85904,3 +86030,5 @@ SceneRoots:
   - {fileID: 821753133909897010}
   - {fileID: 1485271974}
   - {fileID: 728104244}
+  - {fileID: 384220567}
+  - {fileID: 2091259567}

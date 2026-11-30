@@ -51,6 +51,7 @@ public class EnemyAI1 : MonoBehaviour, ITakeDamage
     private Coroutine combatRoutine;
     private Collider[] ownColliders;
     private int blockedShots;
+    private EnemyAnimation anim; // animation procédurale (marche, abri, visée, recul)
 
     private float _health;
     public float health
@@ -65,6 +66,11 @@ public class EnemyAI1 : MonoBehaviour, ITakeDamage
     {
         animator = GetComponentInChildren<Animator>();
         hasAnimController = animator != null && animator.runtimeAnimatorController != null;
+        if (!hasAnimController)
+        {
+            anim = GetComponent<EnemyAnimation>();
+            if (anim == null) anim = gameObject.AddComponent<EnemyAnimation>();
+        }
         agent = GetComponent<NavMeshAgent>();
         ownColliders = GetComponentsInChildren<Collider>();
         if (startingHealth <= 0f) startingHealth = 100f;
@@ -124,6 +130,7 @@ public class EnemyAI1 : MonoBehaviour, ITakeDamage
         if (!agent.isOnNavMesh || occupiedCoverSpot == null) return;
         reachedCover = false;
         agent.isStopped = false;
+        if (anim != null) anim.SetPose(false, false);
         agent.SetDestination(occupiedCoverSpot.position);
     }
 
@@ -158,6 +165,10 @@ public class EnemyAI1 : MonoBehaviour, ITakeDamage
             if (hasAnimController)
                 yield break; // la suite est pilotée par les Animation Events (Shoot)
 
+            // Laisse le temps à l'ennemi de se relever et d'épauler avant le premier tir.
+            if (anim != null && anim.enabled)
+                yield return new WaitForSeconds(anim.RaiseTime);
+
             for (int i = 0; i < currentMaxShotsToTake && !IsDead; i++)
             {
                 FireAtPlayer();
@@ -171,6 +182,7 @@ public class EnemyAI1 : MonoBehaviour, ITakeDamage
     {
         isShooting = false;
         SetTrigger(CROUCH_TRIGGER);
+        if (anim != null) anim.SetPose(true, false);
     }
 
     private void StartShooting()
@@ -179,6 +191,7 @@ public class EnemyAI1 : MonoBehaviour, ITakeDamage
         currentMaxShotsToTake = UnityEngine.Random.Range(minShotsToTake, maxShotsToTake + 1);
         currentShotsTaken = 0;
         SetTrigger(SHOOT_TRIGGER);
+        if (anim != null) anim.SetPose(false, true);
     }
 
     // Appelé par un Animation Event quand un contrôleur d'animation est utilisé.
@@ -196,7 +209,9 @@ public class EnemyAI1 : MonoBehaviour, ITakeDamage
         if (player == null || player.IsDead) return;
         if (GameManager.Instance != null && GameManager.Instance.State != GameState.Playing) return;
 
-        Vector3 origin = shootingPosition.position;
+        // Le tir part du bout du canon de l'arme tenue (sinon du point de tir fixe).
+        Vector3 origin = (anim != null && anim.enabled && anim.Muzzle != null)
+            ? anim.Muzzle.position : shootingPosition.position;
         Vector3 target = player.GetHeadPosition() + Vector3.down * 0.25f;
 
         // Pas de ligne de vue : pas de tir. Après plusieurs essais, l'ennemi change d'abri.
@@ -211,6 +226,7 @@ public class EnemyAI1 : MonoBehaviour, ITakeDamage
             return;
         }
         blockedShots = 0;
+        if (anim != null) anim.OnShot(); // recul de l'arme
 
         bool hit = UnityEngine.Random.Range(0f, 100f) < shootingAccuracy;
         if (hit)
@@ -297,6 +313,7 @@ public class EnemyAI1 : MonoBehaviour, ITakeDamage
     {
         IsDead = true;
         isShooting = false;
+        if (anim != null) anim.OnDeath();
         StopAllCoroutines();
         if (agent.isOnNavMesh) agent.isStopped = true;
         agent.enabled = false;

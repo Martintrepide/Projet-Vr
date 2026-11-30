@@ -1645,6 +1645,7 @@ GameObject:
   - component: {fileID: 5691631846465563251}
   - component: {fileID: 6213410300195938055}
   - component: {fileID: 67487292808789401}
+  - component: {fileID: 7395012846251937164}
   m_Layer: 0
   m_Name: Enemy
   m_TagString: Untagged
@@ -1768,6 +1769,38 @@ CapsuleCollider:
   m_Height: 1.8383946
   m_Direction: 1
   m_Center: {x: 0, y: 0.91621757, z: 0}
+--- !u!114 &7395012846251937164
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5128596947235482432}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 74eb1a65b5c144e182af70f1d7599306, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: '::EnemyAnimation'
+  weaponPrefab: {fileID: 4311248730837266121, guid: c20daf91d2bce304c85fec03f5fafd3b, type: 3}
+  weaponLength: 0.75
+  flipWeapon: 0
+  muzzlePoint: {x: 1, y: 0.57}
+  gripPoint: {x: -0.42, y: -0.5}
+  foregripPoint: {x: 0.38, y: 0.05}
+  buttPoint: {x: -1, y: 0}
+  walkStride: 0.45
+  runStride: 0.7
+  runSpeed: 3.5
+  stepHeight: 0.12
+  bodyBob: 0.04
+  runLean: 12
+  crouchDepth: 0.38
+  crouchLean: 18
+  poseBlendSpeed: 5
+  lowReadyPitch: 35
+  recoilKick: 0.06
+  recoilAngle: 7
+  fingerCurl: 55
 --- !u!1 &5285212505785201206
 GameObject:
   m_ObjectHideFlags: 0
