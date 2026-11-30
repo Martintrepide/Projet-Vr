@@ -7,7 +7,7 @@ using UnityEditor;
 // Animation procédurale des ennemis : aucun clip ni Animator Controller n'est nécessaire.
 // Le script remplace la pose en T du modèle par :
 // - une marche / course (pieds posés au sol par IK, buste penché, léger balancement) ;
-// - une arme tenue à deux mains (IK des bras sur la poignée et le garde-main, doigts refermés) ;
+// - une arme tirée au hasard (fusil, pompe, pistolet, sniper) tenue à deux mains par IK, doigts refermés ;
 // - une pose accroupie derrière l'abri ;
 // - une pose de visée (crosse à l'épaule, canon vers la tête du joueur) avec recul à chaque tir.
 // EnemyAI1 pilote les états (SetPose, OnShot, OnDeath) et tire depuis Muzzle (bout du canon).
@@ -15,19 +15,12 @@ using UnityEditor;
 [DisallowMultipleComponent]
 public class EnemyAnimation : MonoBehaviour
 {
-    const string DefaultWeaponPath = "Assets/ithappy/Weapons_FREE/Prefabs/rifle_001.prefab";
+    const string WeaponFolder = "Assets/ithappy/Weapons_FREE/Prefabs/";
 
-    [Header("Arme tenue (copie visuelle, sans physique)")]
-    [SerializeField] private GameObject weaponPrefab;
-    [Tooltip("Longueur de l'arme dans les mains de l'ennemi (m).")]
-    [SerializeField] private float weaponLength = 0.75f;
-    [Tooltip("À cocher si l'arme apparaît à l'envers (canon vers l'ennemi).")]
-    [SerializeField] private bool flipWeapon = false;
-    [Tooltip("Points de l'arme en coordonnées normalisées : x = le long du canon (-1 crosse, +1 bout), y = hauteur (-1 dessous, +1 dessus).")]
-    [SerializeField] private Vector2 muzzlePoint = new Vector2(1.0f, 0.57f);
-    [SerializeField] private Vector2 gripPoint = new Vector2(-0.42f, -0.5f);
-    [SerializeField] private Vector2 foregripPoint = new Vector2(0.38f, 0.05f);
-    [SerializeField] private Vector2 buttPoint = new Vector2(-1f, 0.0f);
+    [Header("Armes possibles (une est tirée au hasard à l'apparition)")]
+    [SerializeField] private EnemyWeaponProfile[] weapons = new EnemyWeaponProfile[0];
+    [Tooltip("-1 = arme au hasard ; sinon numéro de l'arme imposée dans la liste.")]
+    [SerializeField] private int forcedWeapon = -1;
 
     [Header("Marche / course")]
     [SerializeField] private float walkStride = 0.45f;
@@ -48,6 +41,8 @@ public class EnemyAnimation : MonoBehaviour
 
     public Transform Muzzle { get; private set; }
     public Transform WeaponTransform { get; private set; }
+    public EnemyWeaponProfile CurrentWeapon { get; private set; }
+    public Transform HeadBone => head;
     // Temps pour passer de la pose basse / accroupie à la pose de visée.
     public float RaiseTime => 1f / Mathf.Max(0.1f, poseBlendSpeed);
 
@@ -56,6 +51,11 @@ public class EnemyAnimation : MonoBehaviour
     private Player player;
     private bool valid;
     private bool dead;
+    private bool initialized;
+    private bool handgun;
+    private CapsuleCollider capsule;
+    private float capsuleHeight;
+    private Vector3 capsuleCenter;
 
     // Pose de référence (pose du modèle au chargement).
     private Transform[] skeleton;
@@ -117,6 +117,15 @@ public class EnemyAnimation : MonoBehaviour
 
     private void Awake()
     {
+        EnsureInitialized();
+    }
+
+    // Appelé aussi par EnemyAI1 (l'ordre des Awake entre composants n'est pas garanti).
+    public void EnsureInitialized()
+    {
+        if (initialized) return;
+        initialized = true;
+
         animator = GetComponent<Animator>();
         if (animator == null || !animator.isHuman)
         {
@@ -146,7 +155,10 @@ public class EnemyAnimation : MonoBehaviour
         }
 
         CaptureBindPose();
-        CreateWeapon();
+        CurrentWeapon = PickWeapon();
+        CreateWeapon(CurrentWeapon);
+        capsule = GetComponent<CapsuleCollider>();
+        if (capsule != null) { capsuleHeight = capsule.height; capsuleCenter = capsule.center; }
         lastPos = transform.position;
         smoothAimDir = transform.forward;
         valid = true;
@@ -276,12 +288,73 @@ public class EnemyAnimation : MonoBehaviour
 
     // ------------------------------------------------------------------ Arme
 
-    private void CreateWeapon()
+    private EnemyWeaponProfile PickWeapon()
     {
+        EnemyWeaponProfile[] list = (weapons != null && weapons.Length > 0) ? weapons : DefaultProfiles();
+        if (weapons == null || weapons.Length == 0) weapons = list;
+        EnemyWeaponProfile chosen = null;
+        if (forcedWeapon >= 0 && forcedWeapon < list.Length)
+        {
+            chosen = list[forcedWeapon];
+        }
+        else
+        {
+            float total = 0f;
+            foreach (EnemyWeaponProfile p in list) if (p != null) total += Mathf.Max(0f, p.weight);
+            float r = Random.Range(0f, total);
+            foreach (EnemyWeaponProfile p in list)
+            {
+                if (p == null || p.weight <= 0f) continue;
+                chosen = p;
+                r -= p.weight;
+                if (r <= 0f) break;
+            }
+        }
+        if (chosen == null) chosen = DefaultProfiles()[0];
 #if UNITY_EDITOR
-        if (weaponPrefab == null) weaponPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(DefaultWeaponPath);
+        if (chosen.prefab == null)
+        {
+            string file = chosen.handgun ? "pistol_001" : chosen.sound == EnemyShotSound.Pompe ? "shotgun_001"
+                        : chosen.sound == EnemyShotSound.Lourd ? "sniper_rifle_001" : "rifle_001";
+            chosen.prefab = AssetDatabase.LoadAssetAtPath<GameObject>(WeaponFolder + file + ".prefab");
+        }
 #endif
-        GameObject w = weaponPrefab != null ? CopyVisuals(weaponPrefab) : BuildFallbackRifle();
+        return chosen;
+    }
+
+    // Réglages par défaut des 4 armes du pack ithappy (points mesurés sur les modèles).
+    public static EnemyWeaponProfile[] DefaultProfiles()
+    {
+        return new EnemyWeaponProfile[]
+        {
+            new EnemyWeaponProfile { name = "Fusil", weight = 1f, length = 0.75f,
+                muzzlePoint = new Vector2(1f, 0.57f), gripPoint = new Vector2(-0.42f, -0.5f),
+                foregripPoint = new Vector2(0.38f, 0.05f), buttPoint = new Vector2(-1f, 0f),
+                damage = 6f, accuracy = 35f, shotInterval = 0.25f, minShots = 4, maxShots = 8,
+                sound = EnemyShotSound.Fusil, tracerWidth = 0.02f },
+            new EnemyWeaponProfile { name = "Pompe", weight = 0.8f, length = 0.85f,
+                muzzlePoint = new Vector2(1f, 0.63f), gripPoint = new Vector2(-0.5f, -0.45f),
+                foregripPoint = new Vector2(0.28f, 0f), buttPoint = new Vector2(-1f, 0.12f),
+                damage = 18f, accuracy = 50f, shotInterval = 1.1f, minShots = 2, maxShots = 3,
+                pellets = 7, pelletSpread = 4f, falloffDistance = 8f,
+                sound = EnemyShotSound.Pompe, tracerWidth = 0.012f },
+            new EnemyWeaponProfile { name = "Pistolet", weight = 0.8f, length = 0.25f, handgun = true,
+                muzzlePoint = new Vector2(1f, 0.65f), gripPoint = new Vector2(-0.79f, -0.46f),
+                foregripPoint = new Vector2(-0.79f, -0.46f), buttPoint = new Vector2(-1f, 0f),
+                damage = 6f, accuracy = 40f, shotInterval = 0.55f, minShots = 3, maxShots = 5,
+                sound = EnemyShotSound.Fusil, tracerWidth = 0.015f },
+            new EnemyWeaponProfile { name = "Sniper", weight = 0.5f, length = 1.0f,
+                muzzlePoint = new Vector2(1f, 0.69f), gripPoint = new Vector2(-0.46f, -0.35f),
+                foregripPoint = new Vector2(0f, 0.3f), buttPoint = new Vector2(-1f, -0.1f),
+                damage = 22f, accuracy = 55f, shotInterval = 2.2f, minShots = 1, maxShots = 2,
+                sound = EnemyShotSound.Lourd, tracerWidth = 0.03f },
+        };
+    }
+
+    private void CreateWeapon(EnemyWeaponProfile profile)
+    {
+        handgun = profile.handgun;
+        GameObject w = profile.prefab != null ? CopyVisuals(profile.prefab) : BuildFallbackRifle();
         w.name = "Arme (ennemi)";
         w.transform.SetParent(transform, false);
         w.transform.localPosition = Vector3.zero;
@@ -309,25 +382,25 @@ public class EnemyAnimation : MonoBehaviour
         if (b.size.x > b.size[axis]) axis = 0;
         if (b.size.y > b.size[axis]) axis = 1;
         int upAxis = axis == 1 ? 2 : 1;
-        Vector3 fwd = Vector3.zero; fwd[axis] = flipWeapon ? -1f : 1f;
+        Vector3 fwd = Vector3.zero; fwd[axis] = profile.flip ? -1f : 1f;
         Vector3 up = Vector3.zero; up[upAxis] = axis == 1 ? -1f : 1f;
         wFwdLocal = fwd;
         wUpLocal = up;
         wFrameInv = Quaternion.Inverse(Quaternion.LookRotation(wFwdLocal, wUpLocal));
 
         float length = Mathf.Max(0.01f, b.size[axis]);
-        w.transform.localScale *= weaponLength * scale / (length * w.transform.localScale.x);
+        w.transform.localScale *= Mathf.Max(0.05f, profile.length) * scale / (length * w.transform.localScale.x);
 
         float ext = b.extents[axis];
         float extUp = b.extents[upAxis];
         System.Func<Vector2, Vector3> point = n => b.center + wFwdLocal * (n.x * ext) + wUpLocal * (n.y * extUp);
-        wGripLocal = point(gripPoint);
-        wForegripLocal = point(foregripPoint);
-        wButtLocal = point(buttPoint);
+        wGripLocal = point(profile.gripPoint);
+        wForegripLocal = point(profile.foregripPoint);
+        wButtLocal = point(profile.buttPoint);
 
         Muzzle = new GameObject("Bouche du canon").transform;
         Muzzle.SetParent(w.transform, false);
-        Muzzle.localPosition = point(muzzlePoint);
+        Muzzle.localPosition = point(profile.muzzlePoint);
         Muzzle.localRotation = Quaternion.LookRotation(wFwdLocal, wUpLocal);
     }
 
@@ -437,6 +510,14 @@ public class EnemyAnimation : MonoBehaviour
         float bob = -bodyBob * scale * sinP * sinP * moveW - 0.08f * scale * runW * moveW;
         hips.position = transform.TransformPoint(hipsBindRoot) + up * (bob - crouchDepth * scale * cW);
 
+        // Le collider suit l'accroupissement : la tête reste touchable, pas l'air au-dessus.
+        if (capsule != null)
+        {
+            float drop = crouchDepth * scale * cW;
+            capsule.height = capsuleHeight - drop;
+            capsule.center = new Vector3(capsuleCenter.x, capsuleCenter.y - drop * 0.5f, capsuleCenter.z);
+        }
+
         // Buste penché (course, abri).
         float lean = runLean * runW * moveW + crouchLean * cW + 4f * aW;
         if (chest != null && chest != spine)
@@ -480,20 +561,34 @@ public class EnemyAnimation : MonoBehaviour
         Vector3 aimDir = toAim.sqrMagnitude > 1e-4f
             ? Vector3.RotateTowards(fwd, toAim.normalized, 75f * Mathf.Deg2Rad, 0f) : fwd;
         smoothAimDir = Vector3.Slerp(smoothAimDir, aimDir, 1f - Mathf.Exp(-15f * dt));
-        Vector3 lowDir = Quaternion.AngleAxis(lowReadyPitch, right) * (Quaternion.AngleAxis(12f, -up) * fwd);
+        Vector3 lowDir = Quaternion.AngleAxis(handgun ? lowReadyPitch + 10f : lowReadyPitch, right)
+                       * (Quaternion.AngleAxis(handgun ? 0f : 12f, -up) * fwd);
         Vector3 dir = Vector3.Slerp(lowDir, smoothAimDir, aW).normalized;
         Vector3 pitchAxis = Vector3.Cross(dir, up);
         if (pitchAxis.sqrMagnitude > 1e-6f)
             dir = Quaternion.AngleAxis(recoilAngle * recoil, pitchAxis.normalized) * dir;
 
-        Vector3 buttAim = shoulderR + fwd * (0.05f * scale) - right * (0.07f * scale);
-        Vector3 buttLow = shoulderR + fwd * (0.04f * scale) - up * (0.2f * scale) - right * (0.03f * scale);
-        Vector3 butt = Vector3.Lerp(buttLow, buttAim, aW) - dir * (recoilKick * scale * recoil);
-
         Vector3 gunUp = up - Vector3.Dot(up, dir) * dir;
         if (gunUp.sqrMagnitude < 1e-6f) gunUp = -fwd;
         WeaponTransform.rotation = Quaternion.LookRotation(dir, gunUp.normalized) * wFrameInv;
-        WeaponTransform.position += butt - WeaponTransform.TransformPoint(wButtLocal);
+
+        if (handgun)
+        {
+            // Arme de poing : bras tendus vers la cible, ou arme basse devant la poitrine.
+            Vector3 shoulderMid = (lUpperArm.position + shoulderR) * 0.5f;
+            Vector3 gripAim = shoulderMid + dir * (0.42f * scale) - up * (0.04f * scale);
+            Vector3 gripLow = shoulderMid + fwd * (0.28f * scale) - up * (0.32f * scale) + right * (0.03f * scale);
+            Vector3 grip = Vector3.Lerp(gripLow, gripAim, aW) - dir * (recoilKick * 0.5f * scale * recoil);
+            WeaponTransform.position += grip - WeaponTransform.TransformPoint(wGripLocal);
+        }
+        else
+        {
+            // Arme d'épaule : crosse à l'épaule pour viser, arme basse sinon.
+            Vector3 buttAim = shoulderR + fwd * (0.05f * scale) - right * (0.07f * scale);
+            Vector3 buttLow = shoulderR + fwd * (0.04f * scale) - up * (0.2f * scale) - right * (0.03f * scale);
+            Vector3 butt = Vector3.Lerp(buttLow, buttAim, aW) - dir * (recoilKick * scale * recoil);
+            WeaponTransform.position += butt - WeaponTransform.TransformPoint(wButtLocal);
+        }
 
         Vector3 gF = WeaponTransform.TransformDirection(wFwdLocal).normalized;
         Vector3 gU = WeaponTransform.TransformDirection(wUpLocal).normalized;
@@ -508,11 +603,23 @@ public class EnemyAnimation : MonoBehaviour
         AlignHand(rHand, rightHandData, rFinger, rPalm);
         CurlFingers(rHand, rightHandData, fingerCurl);
 
-        // Main gauche sous le garde-main.
-        Vector3 lFinger = (gR * 0.8f + gF * 0.5f).normalized;
-        Vector3 lPalm = Vector3.Cross(lFinger, Vector3.Cross(gU, lFinger)).normalized;
-        Vector3 lWrist = WeaponTransform.TransformPoint(wForegripLocal) - lFinger * (0.06f * scale) - gU * (0.035f * scale);
-        Vector3 lHint = lUpperArm.position - up * (0.45f * scale) + right * (0.05f * scale);
+        Vector3 lFinger, lPalm, lWrist, lHint;
+        if (handgun)
+        {
+            // Main gauche refermée sur la main droite, côté gauche de la poignée.
+            lFinger = rFinger;
+            lPalm = gR;
+            lWrist = WeaponTransform.TransformPoint(wGripLocal) - lFinger * (0.05f * scale) - gR * (0.035f * scale) - gU * (0.02f * scale);
+            lHint = lUpperArm.position - up * (0.4f * scale) - right * (0.2f * scale);
+        }
+        else
+        {
+            // Main gauche sous le garde-main.
+            lFinger = (gR * 0.8f + gF * 0.5f).normalized;
+            lPalm = Vector3.Cross(lFinger, Vector3.Cross(gU, lFinger)).normalized;
+            lWrist = WeaponTransform.TransformPoint(wForegripLocal) - lFinger * (0.06f * scale) - gU * (0.035f * scale);
+            lHint = lUpperArm.position - up * (0.45f * scale) + right * (0.05f * scale);
+        }
         TwoBoneIK(lUpperArm, lLowerArm, lHand, lWrist, lHint);
         AlignHand(lHand, leftHandData, lFinger, lPalm);
         CurlFingers(lHand, leftHandData, fingerCurl * 0.8f);

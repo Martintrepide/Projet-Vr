@@ -1,24 +1,29 @@
 using System;
+using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
+using UnityEngine.XR.Interaction.Toolkit;
+using UnityEngine.XR.Interaction.Toolkit.Locomotion.Teleportation;
 
-// Pastilles de t�l�portation au pied et en haut des escaliers des maisons.
-// Le joueur marche sur la pastille du bas : il est envoy� � l'�tage. La pastille de l'�tage le fait redescendre.
-// Les escaliers de la map sont trop bas de plafond pour �tre mont�s � pied.
-// Les points sont en coordonn�es monde ; leur hauteur est recal�e sur le sol au lancement.
+// Pastilles de téléportation au pied et en haut des escaliers des maisons.
+// Le joueur marche sur la pastille du bas : il est envoyé à l'étage. La pastille de l'étage le fait redescendre.
+// Les escaliers de la map sont trop bas de plafond pour être montés à pied.
+// Les points sont en coordonnées monde ; leur hauteur est recalée sur le sol au lancement.
+// Au lancement, le sol de chaque étage est aussi rendu téléportable (zone invisible générée
+// en sondant le sol autour du point d'arrivée) : une fois en haut, on s'y déplace avec le rayon.
 public class StairTeleporter : MonoBehaviour
 {
     [Serializable]
     public class Staircase
     {
         public string name = "Maison";
-        [Tooltip("Pastille au pied de l'escalier (rez-de-chauss�e).")]
+        [Tooltip("Pastille au pied de l'escalier (rez-de-chaussée).")]
         public Vector3 bottomPad;
-        [Tooltip("Point d'arriv�e � l'�tage.")]
+        [Tooltip("Point d'arrivée à l'étage.")]
         public Vector3 upstairsArrival;
-        [Tooltip("Pastille � l'�tage, pour redescendre.")]
+        [Tooltip("Pastille à l'étage, pour redescendre.")]
         public Vector3 topPad;
-        [Tooltip("Point d'arriv�e au rez-de-chauss�e (hors de la pastille du bas).")]
+        [Tooltip("Point d'arrivée au rez-de-chaussée (hors de la pastille du bas).")]
         public Vector3 downstairsArrival;
     }
 
@@ -27,13 +32,24 @@ public class StairTeleporter : MonoBehaviour
     [SerializeField] float cooldown = 1f;
     [SerializeField] Color upColor = new Color(0.2f, 0.85f, 1f, 1f);
     [SerializeField] Color downColor = new Color(1f, 0.75f, 0.2f, 1f);
-    [SerializeField] string upLabel = "Monter � l'�tage";
+    [SerializeField] string upLabel = "Monter à l'étage";
     [SerializeField] string downLabel = "Descendre";
+
+    [Header("Sol des étages (téléportation)")]
+    [SerializeField] bool makeUpperFloorsTeleportable = true;
+    [Tooltip("Distance maximale (m) autour du point d'arrivée explorée pour trouver le sol de l'étage.")]
+    [SerializeField] float floorScanRadius = 11f;
+    [Tooltip("Taille des cases de la zone générée (m). Plus petit = plus précis, plus lourd.")]
+    [SerializeField] float floorCellSize = 0.3f;
+    [Tooltip("Écart de hauteur toléré entre deux cases voisines (marches, seuils).")]
+    [SerializeField] float floorStepTolerance = 0.25f;
+    [Tooltip("Hauteur libre minimale au-dessus du sol pour qu'une case soit retenue (m).")]
+    [SerializeField] float floorHeadroom = 1.3f;
 
     class Pad
     {
         public Vector3 position;     // centre au niveau du sol
-        public Vector3 destination;  // point d'arriv�e au niveau du sol
+        public Vector3 destination;  // point d'arrivée au niveau du sol
         public bool wasInside = true;
         public Transform pulse;
         public Transform label;
@@ -54,13 +70,158 @@ public class StairTeleporter : MonoBehaviour
             if (rig == null) rig = head.root;
         }
 
-        pads = new Pad[staircases.Length * 2];
-        for (int i = 0; i < staircases.Length; i++)
+        // Les escaliers laissés vides (tous les points à zéro) sont ignorés.
+        List<Staircase> valid = new List<Staircase>();
+        foreach (Staircase s in staircases)
         {
-            Staircase s = staircases[i];
+            if (s == null) continue;
+            if (s.bottomPad == Vector3.zero && s.upstairsArrival == Vector3.zero && s.topPad == Vector3.zero) continue;
+            valid.Add(s);
+        }
+
+        pads = new Pad[valid.Count * 2];
+        for (int i = 0; i < valid.Count; i++)
+        {
+            Staircase s = valid[i];
             pads[i * 2] = CreatePad(s.name + " - monter", s.bottomPad, s.upstairsArrival, upColor, upLabel);
             pads[i * 2 + 1] = CreatePad(s.name + " - descendre", s.topPad, s.downstairsArrival, downColor, downLabel);
+            if (makeUpperFloorsTeleportable)
+                BuildUpperFloorArea(s.name, pads[i * 2].destination);
         }
+    }
+
+    // ------------------------------------------------------------------ Sol de l'étage
+
+    // Sonde le sol autour du point d'arrivée (cases reliées entre elles, à la même hauteur)
+    // et crée dessus une zone de téléportation invisible.
+    void BuildUpperFloorArea(string houseName, Vector3 arrival)
+    {
+        float cell = Mathf.Max(0.1f, floorCellSize);
+        int half = Mathf.CeilToInt(floorScanRadius / cell);
+        int size = half * 2 + 1;
+        float[] heights = new float[size * size];
+        byte[] state = new byte[size * size]; // 0 = non testé, 1 = sol, 2 = rejeté
+
+        Queue<int> queue = new Queue<int>();
+        int start = half * size + half;
+        float h0;
+        if (!ProbeFloor(arrival.x, arrival.z, arrival.y, out h0))
+        {
+            Debug.LogWarning("StairTeleporter : sol de l'étage introuvable sous " + arrival + " (" + houseName + ").", this);
+            return;
+        }
+        heights[start] = h0;
+        state[start] = 1;
+        queue.Enqueue(start);
+        int count = 0;
+
+        while (queue.Count > 0)
+        {
+            int idx = queue.Dequeue();
+            count++;
+            int ix = idx % size, iz = idx / size;
+            for (int n = 0; n < 4; n++)
+            {
+                int nx = ix + (n == 0 ? 1 : n == 1 ? -1 : 0);
+                int nz = iz + (n == 2 ? 1 : n == 3 ? -1 : 0);
+                if (nx < 0 || nz < 0 || nx >= size || nz >= size) continue;
+                int nIdx = nz * size + nx;
+                if (state[nIdx] != 0) continue;
+                float x = arrival.x + (nx - half) * cell;
+                float z = arrival.z + (nz - half) * cell;
+                float h;
+                if (ProbeFloor(x, z, heights[idx], out h) && Mathf.Abs(h - heights[idx]) <= floorStepTolerance
+                    && Mathf.Abs(h - h0) <= 0.6f)
+                {
+                    heights[nIdx] = h;
+                    state[nIdx] = 1;
+                    queue.Enqueue(nIdx);
+                }
+                else
+                {
+                    state[nIdx] = 2;
+                }
+            }
+        }
+
+        // Une case par carré, légèrement au-dessus du sol pour que le rayon la touche en premier.
+        List<Vector3> verts = new List<Vector3>(count * 4);
+        List<int> tris = new List<int>(count * 6);
+        float e = cell * 0.5f + 0.01f;
+        for (int idx = 0; idx < state.Length; idx++)
+        {
+            if (state[idx] != 1) continue;
+            float x = (idx % size - half) * cell;
+            float z = (idx / size - half) * cell;
+            float y = heights[idx] - arrival.y + 0.03f;
+            int b = verts.Count;
+            verts.Add(new Vector3(x - e, y, z - e));
+            verts.Add(new Vector3(x - e, y, z + e));
+            verts.Add(new Vector3(x + e, y, z + e));
+            verts.Add(new Vector3(x + e, y, z - e));
+            tris.Add(b); tris.Add(b + 1); tris.Add(b + 2);
+            tris.Add(b); tris.Add(b + 2); tris.Add(b + 3);
+        }
+
+        Mesh mesh = new Mesh();
+        mesh.name = "Sol étage " + houseName;
+        if (verts.Count > 65000) mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+        mesh.SetVertices(verts);
+        mesh.SetTriangles(tris, 0);
+        mesh.RecalculateBounds();
+        mesh.RecalculateNormals();
+
+        GameObject go = new GameObject("Sol étage (téléportation) - " + houseName);
+        go.transform.SetParent(transform, true);
+        go.transform.SetPositionAndRotation(arrival, Quaternion.identity);
+        go.transform.localScale = Vector3.one;
+        if (go.transform.lossyScale != Vector3.one)
+        {
+            go.transform.SetParent(null, true);
+            go.transform.SetPositionAndRotation(arrival, Quaternion.identity);
+        }
+        MeshCollider mc = go.AddComponent<MeshCollider>();
+        mc.sharedMesh = mesh;
+
+        TeleportationArea area = go.AddComponent<TeleportationArea>();
+        TeleportationArea reference = FindReferenceArea(area);
+        area.interactionLayers = reference != null ? reference.interactionLayers : InteractionLayerMask.GetMask("Teleport");
+        if (reference != null) area.teleportTrigger = reference.teleportTrigger;
+
+        Debug.Log("StairTeleporter : sol de l'étage « " + houseName + " » rendu téléportable (" + count + " cases).", go);
+    }
+
+    TeleportationArea FindReferenceArea(TeleportationArea exclude)
+    {
+        foreach (TeleportationArea a in FindObjectsByType<TeleportationArea>(FindObjectsSortMode.None))
+            if (a != exclude && a.transform.parent != transform) return a;
+        return null;
+    }
+
+    // Premier sol rencontré en descendant depuis (hauteur de référence + hauteur libre).
+    bool ProbeFloor(float x, float z, float refY, out float floorY)
+    {
+        floorY = refY;
+        Vector3 from = new Vector3(x, refY + floorHeadroom, z);
+        float maxDist = floorHeadroom + 0.6f;
+        RaycastHit[] hits = Physics.RaycastAll(from, Vector3.down, maxDist, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        float best = float.MaxValue;
+        RaycastHit bestHit = default(RaycastHit);
+        foreach (RaycastHit hit in hits)
+        {
+            Collider c = hit.collider;
+            if (rig != null && c.transform.IsChildOf(rig)) continue;
+            if (c.GetComponentInParent<Weapon>() != null) continue;
+            if (c.GetComponentInParent<EnemyAI1>() != null) continue;
+            if (c.GetComponentInParent<Rigidbody>() != null && !c.GetComponentInParent<Rigidbody>().isKinematic) continue;
+            if (c.GetComponent<TeleportationArea>() != null) continue;
+            if (hit.distance < best) { best = hit.distance; bestHit = hit; }
+        }
+        if (best == float.MaxValue) return false;
+        if (bestHit.normal.y < 0.8f) return false;           // mur ou pente
+        if (Mathf.Abs(bestHit.point.y - refY) > 0.5f) return false; // autre niveau (sol du bas, meuble...)
+        floorY = bestHit.point.y;
+        return true;
     }
 
     private void Update()
@@ -104,7 +265,7 @@ public class StairTeleporter : MonoBehaviour
 
     void Teleport(Vector3 destination)
     {
-        // D�place le rig pour que la t�te arrive � la verticale du point, pieds au niveau du sol.
+        // Déplace le rig pour que la tête arrive à la verticale du point, pieds au niveau du sol.
         Vector3 h = head.position;
         Vector3 offset = new Vector3(destination.x - h.x, destination.y - rig.position.y, destination.z - h.z);
 
@@ -118,7 +279,7 @@ public class StairTeleporter : MonoBehaviour
         GameSfx.Play(GameSfx.Click, destination + Vector3.up * 1.2f, 0.7f, 0f, 0f);
     }
 
-    // Hauteur du sol sous un point (le sol de la map, ou le plan de t�l�portation s'il est au-dessus).
+    // Hauteur du sol sous un point (le sol de la map, ou le plan de téléportation s'il est au-dessus).
     Vector3 SnapToFloor(Vector3 p)
     {
         RaycastHit[] hits = Physics.RaycastAll(p + Vector3.up * 1f, Vector3.down, 2.5f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);

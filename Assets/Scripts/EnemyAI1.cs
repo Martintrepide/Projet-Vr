@@ -33,6 +33,16 @@ public class EnemyAI1 : MonoBehaviour, ITakeDamage
     [SerializeField] private bool showTracers = true;
     [SerializeField] private int scoreValue = 100;
 
+    [Header("Dégâts reçus")]
+    [Tooltip("Multiplicateur des dégâts quand la balle touche la tête.")]
+    [SerializeField] private float headshotMultiplier = 2f;
+    [Tooltip("Hauteur (m) sous l'os de la tête à partir de laquelle un impact compte comme tir à la tête.")]
+    [SerializeField] private float headZoneBelowHeadBone = 0.06f;
+
+    [Header("Arme")]
+    [Tooltip("Si coché, dégâts / précision / cadence viennent de l'arme tirée au hasard (EnemyAnimation).")]
+    [SerializeField] private bool useWeaponStats = true;
+
     public event Action<EnemyAI1> Died;
     // Fourni par le spawner : renvoie un nouvel abri d'où le joueur est visible.
     public Func<EnemyAI1, Transform> CoverProvider;
@@ -52,6 +62,8 @@ public class EnemyAI1 : MonoBehaviour, ITakeDamage
     private Collider[] ownColliders;
     private int blockedShots;
     private EnemyAnimation anim; // animation procédurale (marche, abri, visée, recul)
+    private EnemyWeaponProfile weaponProfile;
+    private Transform headBone;
 
     private float _health;
     public float health
@@ -70,7 +82,20 @@ public class EnemyAI1 : MonoBehaviour, ITakeDamage
         {
             anim = GetComponent<EnemyAnimation>();
             if (anim == null) anim = gameObject.AddComponent<EnemyAnimation>();
+            anim.EnsureInitialized();
+            weaponProfile = anim.CurrentWeapon;
+            if (useWeaponStats && weaponProfile != null)
+            {
+                damage = weaponProfile.damage;
+                shootingAccuracy = weaponProfile.accuracy;
+                shotInterval = Mathf.Max(0.05f, weaponProfile.shotInterval);
+                minShotsToTake = Mathf.Max(1, weaponProfile.minShots);
+                maxShotsToTake = Mathf.Max(minShotsToTake, weaponProfile.maxShots);
+            }
+            headBone = anim.HeadBone;
         }
+        if (headBone == null && animator != null && animator.isHuman)
+            headBone = animator.GetBoneTransform(HumanBodyBones.Head);
         agent = GetComponent<NavMeshAgent>();
         ownColliders = GetComponentsInChildren<Collider>();
         if (startingHealth <= 0f) startingHealth = 100f;
@@ -230,7 +255,16 @@ public class EnemyAI1 : MonoBehaviour, ITakeDamage
 
         bool hit = UnityEngine.Random.Range(0f, 100f) < shootingAccuracy;
         if (hit)
-            player.TakeDamage(damage);
+        {
+            float dmg = damage;
+            // Pompe : moins de dégâts de loin.
+            if (weaponProfile != null && weaponProfile.falloffDistance > 0f)
+            {
+                float dist = Vector3.Distance(origin, target);
+                dmg *= Mathf.Clamp(weaponProfile.falloffDistance / Mathf.Max(0.1f, dist), 0.3f, 1f);
+            }
+            player.TakeDamage(dmg);
+        }
 
         // Tir raté : la balle part à côté de la tête et s'arrête sur le premier obstacle.
         Vector3 end = target;
@@ -248,12 +282,37 @@ public class EnemyAI1 : MonoBehaviour, ITakeDamage
         }
 
         Vector3 toTarget = target - origin;
-        ProceduralFx.MuzzleFlash(origin, toTarget.normalized, 0.15f);
+        int pellets = weaponProfile != null ? Mathf.Max(1, weaponProfile.pellets) : 1;
+        float tracerWidth = weaponProfile != null ? weaponProfile.tracerWidth : 0.02f;
+        EnemyShotSound sound = weaponProfile != null ? weaponProfile.sound : EnemyShotSound.Fusil;
+
+        ProceduralFx.MuzzleFlash(origin, toTarget.normalized, sound == EnemyShotSound.Fusil ? 0.15f : 0.22f);
         if (muzzleFlashFX != null)
             Destroy(Instantiate(muzzleFlashFX, origin, Quaternion.LookRotation(toTarget)), 1f);
-        GameSfx.Play(GameSfx.EnemyShot, origin, 0.8f);
+        if (sound == EnemyShotSound.Pompe) GameSfx.Play(GameSfx.Shotgun, origin, 0.9f);
+        else if (sound == EnemyShotSound.Lourd) GameSfx.Play(GameSfx.Gunshot, origin, 1f, 0.03f);
+        else GameSfx.Play(GameSfx.EnemyShot, origin, 0.8f);
+
         if (showTracers)
-            ProceduralFx.Tracer(origin, end, new Color(1f, 0.6f, 0.25f, 1f), 0.02f, 0.07f);
+        {
+            Color tracerColor = new Color(1f, 0.6f, 0.25f, 1f);
+            ProceduralFx.Tracer(origin, end, tracerColor, tracerWidth, 0.07f);
+            // Plombs supplémentaires du fusil à pompe (visuels).
+            for (int i = 1; i < pellets; i++)
+            {
+                Vector3 d = Quaternion.AngleAxis(UnityEngine.Random.Range(-1f, 1f) * weaponProfile.pelletSpread, Vector3.up)
+                          * Quaternion.AngleAxis(UnityEngine.Random.Range(-1f, 1f) * weaponProfile.pelletSpread, Vector3.Cross(toTarget, Vector3.up).normalized)
+                          * toTarget.normalized;
+                Vector3 pelletEnd = origin + d * 40f;
+                RaycastHit pelletHit;
+                if (CombatUtils.FirstObstacle(origin, pelletEnd, transform, out pelletHit))
+                {
+                    pelletEnd = pelletHit.point;
+                    ProceduralFx.Impact(pelletHit.point, pelletHit.normal);
+                }
+                ProceduralFx.Tracer(origin, pelletEnd, tracerColor, tracerWidth, 0.06f);
+            }
+        }
     }
 
     // Change d'abri (ou se rapproche du joueur si aucun abri n'est disponible).
@@ -291,10 +350,18 @@ public class EnemyAI1 : MonoBehaviour, ITakeDamage
     public void TakeDamage(Weapon weapon, Projectile projectile, Vector3 contactPoint)
     {
         if (IsDead) return;
-        health -= weapon != null ? weapon.GetDamage() : 25f;
+        float dmg = weapon != null ? weapon.GetDamage() : 25f;
+        bool headshot = IsHeadshot(contactPoint);
+        if (headshot) dmg *= headshotMultiplier;
+        health -= dmg;
 
         Vector3 from = weapon != null ? weapon.transform.position : contactPoint - transform.forward;
         ProceduralFx.Blood(contactPoint, from - contactPoint);
+        if (headshot)
+        {
+            ProceduralFx.Blood(contactPoint + Vector3.up * 0.05f, from - contactPoint);
+            GameSfx.Play(GameSfx.Click, contactPoint, 1f, 0f);
+        }
         if (bloodSplatterFX != null)
         {
             ParticleSystem effect = Instantiate(bloodSplatterFX, contactPoint, Quaternion.LookRotation(from - contactPoint));
@@ -307,6 +374,13 @@ public class EnemyAI1 : MonoBehaviour, ITakeDamage
 
         if (health <= 0)
             Die();
+    }
+
+    // Impact au niveau de la tête (au-dessus de la base du crâne).
+    private bool IsHeadshot(Vector3 contactPoint)
+    {
+        if (headBone == null) return false;
+        return Vector3.Dot(contactPoint - headBone.position, transform.up) > -headZoneBelowHeadBone;
     }
 
     private void Die()

@@ -1724,6 +1724,9 @@ MonoBehaviour:
   muzzleFlashFX: {fileID: 0}
   showTracers: 1
   scoreValue: 100
+  headshotMultiplier: 2
+  headZoneBelowHeadBone: 0.06
+  useWeaponStats: 1
 --- !u!195 &6213410300195938055
 NavMeshAgent:
   m_ObjectHideFlags: 0
@@ -1781,13 +1784,88 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 74eb1a65b5c144e182af70f1d7599306, type: 3}
   m_Name: 
   m_EditorClassIdentifier: '::EnemyAnimation'
-  weaponPrefab: {fileID: 4311248730837266121, guid: c20daf91d2bce304c85fec03f5fafd3b, type: 3}
-  weaponLength: 0.75
-  flipWeapon: 0
-  muzzlePoint: {x: 1, y: 0.57}
-  gripPoint: {x: -0.42, y: -0.5}
-  foregripPoint: {x: 0.38, y: 0.05}
-  buttPoint: {x: -1, y: 0}
+  weapons:
+  - name: Fusil
+    prefab: {fileID: 4311248730837266121, guid: c20daf91d2bce304c85fec03f5fafd3b, type: 3}
+    weight: 1
+    length: 0.75
+    handgun: 0
+    flip: 0
+    muzzlePoint: {x: 1, y: 0.57}
+    gripPoint: {x: -0.42, y: -0.5}
+    foregripPoint: {x: 0.38, y: 0.05}
+    buttPoint: {x: -1, y: 0}
+    damage: 6
+    accuracy: 35
+    shotInterval: 0.25
+    minShots: 4
+    maxShots: 8
+    pellets: 1
+    pelletSpread: 0
+    falloffDistance: 0
+    sound: 0
+    tracerWidth: 0.02
+  - name: Pompe
+    prefab: {fileID: 4205521026231025682, guid: f7a69565ab2ff984789da792b0969f4b, type: 3}
+    weight: 0.8
+    length: 0.85
+    handgun: 0
+    flip: 0
+    muzzlePoint: {x: 1, y: 0.63}
+    gripPoint: {x: -0.5, y: -0.45}
+    foregripPoint: {x: 0.28, y: 0}
+    buttPoint: {x: -1, y: 0.12}
+    damage: 18
+    accuracy: 50
+    shotInterval: 1.1
+    minShots: 2
+    maxShots: 3
+    pellets: 7
+    pelletSpread: 4
+    falloffDistance: 8
+    sound: 1
+    tracerWidth: 0.012
+  - name: Pistolet
+    prefab: {fileID: 199669651405181594, guid: 41236ddb97b001d499cadd3503c086dc, type: 3}
+    weight: 0.8
+    length: 0.25
+    handgun: 1
+    flip: 0
+    muzzlePoint: {x: 1, y: 0.65}
+    gripPoint: {x: -0.79, y: -0.46}
+    foregripPoint: {x: -0.79, y: -0.46}
+    buttPoint: {x: -1, y: 0}
+    damage: 6
+    accuracy: 40
+    shotInterval: 0.55
+    minShots: 3
+    maxShots: 5
+    pellets: 1
+    pelletSpread: 0
+    falloffDistance: 0
+    sound: 0
+    tracerWidth: 0.015
+  - name: Sniper
+    prefab: {fileID: 2352997721424495953, guid: bb0cd604d12965b48bc6104313af13d8, type: 3}
+    weight: 0.5
+    length: 1.0
+    handgun: 0
+    flip: 0
+    muzzlePoint: {x: 1, y: 0.69}
+    gripPoint: {x: -0.46, y: -0.35}
+    foregripPoint: {x: 0, y: 0.3}
+    buttPoint: {x: -1, y: -0.1}
+    damage: 22
+    accuracy: 55
+    shotInterval: 2.2
+    minShots: 1
+    maxShots: 2
+    pellets: 1
+    pelletSpread: 0
+    falloffDistance: 0
+    sound: 2
+    tracerWidth: 0.03
+  forcedWeapon: -1
   walkStride: 0.45
   runStride: 0.7
   runSpeed: 3.5
