@@ -43,6 +43,10 @@ public class EnemyAnimation : MonoBehaviour
     public Transform WeaponTransform { get; private set; }
     public EnemyWeaponProfile CurrentWeapon { get; private set; }
     public Transform HeadBone => head;
+    public Transform ChestBone => chest != null ? chest : spine;
+    public Transform HipsBone => hips;
+    public Transform LeftUpperArmBone => lUpperArm;
+    public Transform RightUpperArmBone => rUpperArm;
     // Temps pour passer de la pose basse / accroupie à la pose de visée.
     public float RaiseTime => 1f / Mathf.Max(0.1f, poseBlendSpeed);
 

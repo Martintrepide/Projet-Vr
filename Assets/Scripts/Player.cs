@@ -57,6 +57,20 @@ public class Player : MonoBehaviour
         }
     }
 
+    public event Action<float> Healed;
+
+    // Soin (kits de soins). Renvoie les points de vie réellement rendus.
+    public float Heal(float amount)
+    {
+        if (IsDead || amount <= 0f || health >= maxHealth)
+            return 0f;
+        float before = health;
+        health = Mathf.Min(maxHealth, health + amount);
+        float gained = health - before;
+        Healed?.Invoke(gained);
+        return gained;
+    }
+
     public void ResetHealth()
     {
         IsDead = false;

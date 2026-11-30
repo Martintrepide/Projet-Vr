@@ -4,6 +4,7 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.XR.Interaction.Toolkit;
 using UnityEngine.XR.Interaction.Toolkit.Locomotion.Teleportation;
+using UnityEngine.XR.Interaction.Toolkit.Samples.StarterAssets;
 
 // Pastilles de téléportation au pied et en haut des escaliers des maisons.
 // Le joueur marche sur la pastille du bas : il est envoyé à l'étage. La pastille de l'étage le fait redescendre.
@@ -11,6 +12,8 @@ using UnityEngine.XR.Interaction.Toolkit.Locomotion.Teleportation;
 // Les points sont en coordonnées monde ; leur hauteur est recalée sur le sol au lancement.
 // Au lancement, le sol de chaque étage est aussi rendu téléportable (zone invisible générée
 // en sondant le sol autour du point d'arrivée) : une fois en haut, on s'y déplace avec le rayon.
+// À l'étage, le joystick gauche passe aussi en déplacement continu (marche) : la téléportation
+// en intérieur est souvent bloquée par le plafond. Il revient à la normale au rez-de-chaussée.
 public class StairTeleporter : MonoBehaviour
 {
     [Serializable]
@@ -46,6 +49,14 @@ public class StairTeleporter : MonoBehaviour
     [Tooltip("Hauteur libre minimale au-dessus du sol pour qu'une case soit retenue (m).")]
     [SerializeField] float floorHeadroom = 1.3f;
 
+    [Header("Déplacement à l'étage (joystick)")]
+    [Tooltip("À l'étage, le joystick gauche fait marcher le joueur (déplacement continu).")]
+    [SerializeField] bool smoothMoveUpstairs = true;
+    [Tooltip("Active le déplacement continu partout, pas seulement à l'étage.")]
+    [SerializeField] bool smoothMoveEverywhere = false;
+    [Tooltip("Hauteur des pieds (m) au-dessus de laquelle le joueur est considéré à l'étage.")]
+    [SerializeField] float upstairsHeight = 1.2f;
+
     class Pad
     {
         public Vector3 position;     // centre au niveau du sol
@@ -59,6 +70,9 @@ public class StairTeleporter : MonoBehaviour
     Transform rig;
     Transform head;
     float nextAllowed;
+    ControllerInputActionManager[] inputManagers = new ControllerInputActionManager[0];
+    bool[] originalSmoothMotion = new bool[0];
+    int smoothState = -1; // -1 inconnu, 0 réglage d'origine, 1 marche activée
 
     private void Start()
     {
@@ -87,6 +101,35 @@ public class StairTeleporter : MonoBehaviour
             pads[i * 2 + 1] = CreatePad(s.name + " - descendre", s.topPad, s.downstairsArrival, downColor, downLabel);
             if (makeUpperFloorsTeleportable)
                 BuildUpperFloorArea(s.name, pads[i * 2].destination);
+        }
+    }
+
+    // ------------------------------------------------------------------ Marche à l'étage
+
+    void UpdateSmoothMotion()
+    {
+        if (!smoothMoveUpstairs && !smoothMoveEverywhere) return;
+        if (inputManagers.Length == 0)
+        {
+            inputManagers = rig.GetComponentsInChildren<ControllerInputActionManager>(true);
+            if (inputManagers.Length == 0) inputManagers = FindObjectsByType<ControllerInputActionManager>(FindObjectsSortMode.None);
+            originalSmoothMotion = new bool[inputManagers.Length];
+            for (int i = 0; i < inputManagers.Length; i++) originalSmoothMotion[i] = inputManagers[i].smoothMotionEnabled;
+            if (inputManagers.Length == 0) { smoothMoveUpstairs = false; smoothMoveEverywhere = false; return; }
+        }
+
+        bool upstairs = rig.position.y > upstairsHeight;
+        int wanted = (smoothMoveEverywhere || upstairs) ? 1 : 0;
+        if (wanted == smoothState) return;
+        smoothState = wanted;
+
+        for (int i = 0; i < inputManagers.Length; i++)
+        {
+            if (inputManagers[i] == null) continue;
+            bool isLeft = inputManagers[i].name.ToLowerInvariant().Contains("left");
+            // Main gauche : marche à l'étage. Main droite : garde la téléportation.
+            bool value = wanted == 1 ? (isLeft || originalSmoothMotion[i]) : originalSmoothMotion[i];
+            if (inputManagers[i].smoothMotionEnabled != value) inputManagers[i].smoothMotionEnabled = value;
         }
     }
 
@@ -227,6 +270,7 @@ public class StairTeleporter : MonoBehaviour
     private void Update()
     {
         if (head == null || rig == null) return;
+        UpdateSmoothMotion();
         Vector3 h = head.position;
 
         float t = Time.time;

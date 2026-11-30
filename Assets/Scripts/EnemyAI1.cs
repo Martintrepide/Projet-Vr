@@ -39,6 +39,10 @@ public class EnemyAI1 : MonoBehaviour, ITakeDamage
     [Tooltip("Hauteur (m) sous l'os de la tête à partir de laquelle un impact compte comme tir à la tête.")]
     [SerializeField] private float headZoneBelowHeadBone = 0.06f;
 
+    [Header("Protections")]
+    [Tooltip("Casques et gilets pare-balles tirés au hasard (réglages sur le composant Enemy Armor).")]
+    [SerializeField] private bool useArmor = true;
+
     [Header("Arme")]
     [Tooltip("Si coché, dégâts / précision / cadence viennent de l'arme tirée au hasard (EnemyAnimation).")]
     [SerializeField] private bool useWeaponStats = true;
@@ -64,6 +68,7 @@ public class EnemyAI1 : MonoBehaviour, ITakeDamage
     private EnemyAnimation anim; // animation procédurale (marche, abri, visée, recul)
     private EnemyWeaponProfile weaponProfile;
     private Transform headBone;
+    private EnemyArmor armor;
 
     private float _health;
     public float health
@@ -112,6 +117,15 @@ public class EnemyAI1 : MonoBehaviour, ITakeDamage
 
     private void Start()
     {
+        // Protections : construites ici (après le réglage de la vague par le spawner), en pose de référence.
+        if (useArmor && anim != null && anim.enabled)
+        {
+            armor = GetComponent<EnemyArmor>();
+            if (armor == null) armor = gameObject.AddComponent<EnemyArmor>();
+            int wave = GameManager.Instance != null ? Mathf.Max(0, GameManager.Instance.Wave - 1) : 0;
+            armor.Init(anim.HeadBone, anim.ChestBone, anim.HipsBone, anim.LeftUpperArmBone, anim.RightUpperArmBone, wave);
+        }
+
         // Ennemi placé à la main dans la scène, sans passer par le spawner.
         if (player == null)
         {
@@ -353,11 +367,13 @@ public class EnemyAI1 : MonoBehaviour, ITakeDamage
         float dmg = weapon != null ? weapon.GetDamage() : 25f;
         bool headshot = IsHeadshot(contactPoint);
         if (headshot) dmg *= headshotMultiplier;
+        bool armored = armor != null && (headshot ? armor.HasHelmet : armor.HasVest);
+        if (armor != null) dmg = armor.Absorb(dmg, headshot, contactPoint);
         health -= dmg;
 
         Vector3 from = weapon != null ? weapon.transform.position : contactPoint - transform.forward;
         ProceduralFx.Blood(contactPoint, from - contactPoint);
-        if (headshot)
+        if (headshot && !armored)
         {
             ProceduralFx.Blood(contactPoint + Vector3.up * 0.05f, from - contactPoint);
             GameSfx.Play(GameSfx.Click, contactPoint, 1f, 0f);

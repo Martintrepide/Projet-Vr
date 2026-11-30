@@ -1646,6 +1646,7 @@ GameObject:
   - component: {fileID: 6213410300195938055}
   - component: {fileID: 67487292808789401}
   - component: {fileID: 7395012846251937164}
+  - component: {fileID: 5823094716650921387}
   m_Layer: 0
   m_Name: Enemy
   m_TagString: Untagged
@@ -1726,6 +1727,7 @@ MonoBehaviour:
   scoreValue: 100
   headshotMultiplier: 2
   headZoneBelowHeadBone: 0.06
+  useArmor: 1
   useWeaponStats: 1
 --- !u!195 &6213410300195938055
 NavMeshAgent:
@@ -1772,6 +1774,27 @@ CapsuleCollider:
   m_Height: 1.8383946
   m_Direction: 1
   m_Center: {x: 0, y: 0.91621757, z: 0}
+--- !u!114 &5823094716650921387
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5128596947235482432}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f5368bf575ad4b1cb36b517046b80ab3, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: '::EnemyArmor'
+  helmetChance: 0.4
+  helmetReduction: 0.6
+  helmetDurability: 40
+  helmetColor: {r: 0.25, g: 0.3, b: 0.2, a: 1}
+  vestChance: 0.35
+  vestReduction: 0.4
+  vestDurability: 60
+  vestColor: {r: 0.18, g: 0.2, b: 0.17, a: 1}
+  chanceBonusPerWave: 0.05
 --- !u!114 &7395012846251937164
 MonoBehaviour:
   m_ObjectHideFlags: 0
