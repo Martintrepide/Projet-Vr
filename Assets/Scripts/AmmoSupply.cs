@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using UnityEngine.AI;
 
 // Caisses de munitions (missions à munitions limitées) : apparaissent de temps en temps sur la carte.
@@ -23,7 +24,18 @@ public class AmmoSupply : MonoBehaviour
     private Vector3[] navV; private int[] navI; private float[] navA; private float navTotal;
     private Material boxMat, stripeMat;
 
+    // AfterSceneLoad n'est appelé qu'au lancement du jeu : on se réabonne au chargement de scène
+    // pour recréer l'objet quand la partie est relancée (rechargement de la scène).
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    private static void AutoCreateOnStart()
+    {
+        SceneManager.sceneLoaded -= OnSceneLoaded;
+        SceneManager.sceneLoaded += OnSceneLoaded;
+        AutoCreate();
+    }
+
+    private static void OnSceneLoaded(Scene scene, LoadSceneMode mode) => AutoCreate();
+
     private static void AutoCreate()
     {
         if (FindAnyObjectByType<AmmoSupply>() != null) return;

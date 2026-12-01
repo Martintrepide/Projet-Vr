@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using UnityEngine.AI;
 
 // Kits de soins : apparaissent régulièrement à des endroits accessibles de la carte (sur le NavMesh),
@@ -44,7 +45,18 @@ public class MedkitSpawner : MonoBehaviour
     private float navTotal;
     private Material whiteMat, redMat;
 
+    // AfterSceneLoad n'est appelé qu'au lancement du jeu : on se réabonne au chargement de scène
+    // pour recréer l'objet quand la partie est relancée (rechargement de la scène).
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    private static void AutoCreateOnStart()
+    {
+        SceneManager.sceneLoaded -= OnSceneLoaded;
+        SceneManager.sceneLoaded += OnSceneLoaded;
+        AutoCreate();
+    }
+
+    private static void OnSceneLoaded(Scene scene, LoadSceneMode mode) => AutoCreate();
+
     private static void AutoCreate()
     {
         if (FindAnyObjectByType<MedkitSpawner>() != null) return;

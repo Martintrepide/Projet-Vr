@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using UnityEngine.AI;
 using UnityEngine.InputSystem;
 
@@ -51,7 +52,18 @@ public class GrenadeSystem : MonoBehaviour
     private Vector3[] navV; private int[] navI; private float[] navA; private float navTotal;
     private static Material bodyMat, metalMat;
 
+    // AfterSceneLoad n'est appelé qu'au lancement du jeu : on se réabonne au chargement de scène
+    // pour recréer l'objet quand la partie est relancée (rechargement de la scène).
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    private static void AutoCreateOnStart()
+    {
+        SceneManager.sceneLoaded -= OnSceneLoaded;
+        SceneManager.sceneLoaded += OnSceneLoaded;
+        AutoCreate();
+    }
+
+    private static void OnSceneLoaded(Scene scene, LoadSceneMode mode) => AutoCreate();
+
     private static void AutoCreate()
     {
         if (FindAnyObjectByType<GrenadeSystem>() != null) return;
